@@ -1240,6 +1240,7 @@ window.ACT_DATA = {
 
 </script>
 <script>
+window.ACT_REVIEW = true;
 /* ACT scenarios - responsive layout. Dec 4. Only the responsive Rise code block build loads this file (the fixed 16:9
    build doesn't). It loads before app.js; app.js's fit() hands the layout to ACT_FIT below.
 
@@ -1386,7 +1387,7 @@ window.ACT_DATA = {
 
   const D = window.ACT_DATA;
   const IMG = window.ACT_IMG || {}, VO = window.ACT_VO || {}, SFX = window.ACT_SFX || {};
-  const img = (id) => IMG[id] || `assets/img/${id}.webp?v=67`;
+  const img = (id) => IMG[id] || `assets/img/${id}.webp?v=68`;
   const stage = $('#stage'), camBox = $('#cam'), spots = $('#spots'), bubbles = $('#bubbles'), sayBox = $('#say'), dock = $('#dock'),
     toastBox = $('#toast'), objChip = $('#obj'), nextBtn = $('#next'), skipBtn = $('#skip'), overlays = $('#overlays'), menuLayer = $('#menuLayer'),
     live = $('#live'), alertBox = $('#alert'), panoBox = $('#pano'), track = $('#pano .track'), panoImg = $('#pano .track img'), panoSpots = $('#pano .pspots');
@@ -1424,6 +1425,10 @@ window.ACT_DATA = {
   const fresh = (v) => D.scenes.map(() => v);
   const RUN = { scene: 0, step: 0, done: fresh(false), reach: fresh(0), sound: true, cc: true, vol: 1, started: null, phase: null, film: false };
   window.__act = RUN;
+  // Dec 8: review mode (the review link sets window.ACT_REVIEW; ?review=1 locally). Reviewers can seek to any step and open
+  // either scenario; learners in the Rise build still only go back to steps they have reached.
+  const REVIEW = window.ACT_REVIEW === true || /[?&]review=1(&|$)/.test(location.search);
+  const seekMax = () => REVIEW ? D.scenes[RUN.scene].steps.length - 1 : RUN.reach[RUN.scene];
   let token = 0;
   const alive = (t) => t === token;
   let hintT = null, nudgeT = null;
@@ -2275,7 +2280,7 @@ window.ACT_DATA = {
         <div class="eyebrow">${mode === 'pause' ? 'Paused' : 'All scenarios'}</div>
         <h2 id="m1" style="margin-top:8px">${mode === 'pause' ? 'Take a break, or pick a scenario' : 'Pick a scenario'}</h2>
         <div class="scenes">${D.scenes.map((s, i) => {
-          const isHere = mode === 'pause' && i === here, locked = i > 0 && !RUN.done[i - 1] && !RUN.done[i] && !isHere; // in order: Scenario 2 opens once Scenario 1 is done
+          const isHere = mode === 'pause' && i === here, locked = !REVIEW && i > 0 && !RUN.done[i - 1] && !RUN.done[i] && !isHere; // in order: Scenario 2 opens once Scenario 1 is done
           return `<button class="sc${RUN.done[i] ? ' done' : ''}${isHere ? ' here' : ''}${locked ? ' locked' : ''}" type="button" data-i="${i}"${locked ? ` disabled aria-label="Scenario ${s.n}, ${esc(s.title)}. Locked: finish Scenario ${s.n - 1} first."` : ''}>
             <img src="${img(s.thumb)}" alt="" style="object-position:${s.thumbPos || '50% 50%'}">
             <span class="tx"><span class="n">Scenario ${s.n}${isHere ? ' · You’re here' : ''}</span><span class="t">${esc(s.title)}</span>
@@ -2311,9 +2316,9 @@ window.ACT_DATA = {
   function paintSeek(done) {
     const sc = scene(); if (!sc) return;
     const N = sc.steps.length, k = Math.min(RUN.step, N - 1), reach = RUN.reach[RUN.scene];
-    const p = done ? 1 : (k + 0.5) / N, r = done ? 1 : (reach + 1) / N;
+    const p = done ? 1 : (k + 0.5) / N, r = done || REVIEW ? 1 : (reach + 1) / N;
     cSeek.style.setProperty('--p', p); cSeek.style.setProperty('--r', r);
-    cSeek.querySelector('.ticks').innerHTML = sc.steps.map((s, i) => `<i style="left:${(i / N) * 100}%" class="${i <= reach ? 'seen' : ''}"></i>`).join('');
+    cSeek.querySelector('.ticks').innerHTML = sc.steps.map((s, i) => `<i style="left:${(i / N) * 100}%" class="${i <= reach || REVIEW ? 'seen' : ''}"></i>`).join('');
     cSeek.setAttribute('aria-valuemax', N); cSeek.setAttribute('aria-valuenow', k + 1);
     cSeek.setAttribute('aria-valuetext', `Step ${k + 1} of ${N}: ${sc.steps[k].obj || ACTWORD[sc.steps[k].act]}`);
     $('#cWhere').textContent = done ? 'Scenario complete' : `Step ${k + 1} of ${N}`;
@@ -2322,15 +2327,15 @@ window.ACT_DATA = {
     let dragging = false;
     const stepAt = (clientX) => { const r = cSeek.getBoundingClientRect(), N = scene().steps.length; return Math.max(0, Math.min(N - 1, Math.floor(((clientX - r.left) / r.width) * N))); };
     const tip = cSeek.querySelector('.seek-tip');
-    const showTip = (k) => { const s = scene().steps[k]; const ok = k <= RUN.reach[RUN.scene]; tip.textContent = ok ? `Step ${k + 1}: ${s.obj || ACTWORD[s.act]}` : 'Not reached yet'; tip.style.left = ((k + 0.5) / scene().steps.length) * 100 + '%'; tip.classList.add('on'); };
-    const jump = (k) => { if (k <= RUN.reach[RUN.scene] && k !== RUN.step) { if (PAUSED) resumeAll(); go(RUN.scene, k, { noFilm: k > 0, jump: true }); } };
-    cSeek.addEventListener('pointerdown', (e) => { if (overlays.innerHTML) return; dragging = true; cSeek.classList.add('drag'); const k = stepAt(e.clientX); showTip(k); cSeek.style.setProperty('--p', (Math.min(k, RUN.reach[RUN.scene]) + 0.5) / scene().steps.length); });
-    cSeek.addEventListener('pointermove', (e) => { const k = stepAt(e.clientX); showTip(k); if (dragging) cSeek.style.setProperty('--p', (Math.min(k, RUN.reach[RUN.scene]) + 0.5) / scene().steps.length); });
+    const showTip = (k) => { const s = scene().steps[k]; const ok = k <= seekMax(); tip.textContent = ok ? `Step ${k + 1}: ${s.obj || ACTWORD[s.act]}` : 'Not reached yet'; tip.style.left = ((k + 0.5) / scene().steps.length) * 100 + '%'; tip.classList.add('on'); };
+    const jump = (k) => { if (k <= seekMax() && k !== RUN.step) { if (PAUSED) resumeAll(); go(RUN.scene, k, { noFilm: k > 0, jump: true }); } };
+    cSeek.addEventListener('pointerdown', (e) => { if (overlays.innerHTML && !(REVIEW && overlays.querySelector('.overlay.end'))) return; dragging = true; cSeek.classList.add('drag'); const k = stepAt(e.clientX); showTip(k); cSeek.style.setProperty('--p', (Math.min(k, seekMax()) + 0.5) / scene().steps.length); });
+    cSeek.addEventListener('pointermove', (e) => { const k = stepAt(e.clientX); showTip(k); if (dragging) cSeek.style.setProperty('--p', (Math.min(k, seekMax()) + 0.5) / scene().steps.length); });
     cSeek.addEventListener('pointerleave', () => { if (!dragging) tip.classList.remove('on'); });
-    addEventListener('pointerup', (e) => { if (!dragging) return; dragging = false; cSeek.classList.remove('drag'); tip.classList.remove('on'); jump(Math.min(stepAt(e.clientX), RUN.reach[RUN.scene])); });
+    addEventListener('pointerup', (e) => { if (!dragging) return; dragging = false; cSeek.classList.remove('drag'); tip.classList.remove('on'); jump(Math.min(stepAt(e.clientX), seekMax())); });
     cSeek.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); jump(Math.max(0, RUN.step - 1)); }
-      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); jump(Math.min(RUN.reach[RUN.scene], RUN.step + 1)); }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); jump(Math.min(seekMax(), RUN.step + 1)); }
       if (e.key === 'Home') { e.preventDefault(); jump(0); }
     });
   })();
